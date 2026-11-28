@@ -2,11 +2,11 @@
 -- from ImperioKDB/Scholars commit bf27021d7a35f5fc032f78463e6bee6a22c2f37c
 -- for hosted Supabase Session Pooler execution.
 --
--- Preserves every substantive assertion. Wrapped in a rollback-only
--- transaction so no fixture data persists. Adapts synthetic data setup
--- (auth users, profiles, push tokens, web push subscriptions) for the
--- hosted environment. No foundational DDL (roles, schemas, tables) is
--- created or modified.
+-- Preserves every substantive assertion from the original suite.
+-- Wrapped in a rollback-only transaction so no fixture data persists.
+-- No foundational DDL (roles, schemas, tables) is created or modified.
+-- Adaptations are limited to synthetic data setup, hosted Auth handling,
+-- role transitions, and transaction boundaries.
 
 begin;
 
@@ -17,73 +17,89 @@ end;
 $$;
 
 -- ======================================================================
--- Synthetic data setup for hosted staging (no foundational DDL)
+-- Restored broadcast security assertions (from original suite)
 -- ======================================================================
 
--- 300 auth users with emails (email audience for broadcast campaigns)
+select pg_temp.check_result(not has_table_privilege('authenticated','public.broadcast_targets','select'), 'browser cannot read snapshots');
+select pg_temp.check_result(not has_function_privilege('authenticated','public.broadcast_enqueue(uuid,uuid,uuid[],uuid[],text,text)','execute'), 'browser cannot enqueue directly');
+select pg_temp.check_result(not has_function_privilege('anon','public.broadcast_begin(uuid,uuid,bigint,text,text)','execute'), 'anonymous cannot dispatch');
+select pg_temp.check_result(not has_schema_privilege('authenticated','broadcast_private','usage'), 'private schema is restricted');
+
+-- ======================================================================
+-- Synthetic data setup for hosted staging (no foundational DDL)
+-- Preserves original fixture semantics: recipient without an email profile,
+-- original recipient ordering, and batch boundaries.
+-- ======================================================================
+
+-- Historical recipient: auth user with NO email (not in email audience).
+-- Exists so that web_push_subscriptions and notification_deliveries FKs resolve.
+insert into auth.users (id, email, email_confirmed_at, raw_user_meta_data)
+values ('00000000-0000-4000-8000-000000000001', null, now(), '{}'::jsonb)
+on conflict (id) do nothing;
+
+insert into public.profiles (id, full_name, is_admin)
+values ('00000000-0000-4000-8000-000000000001', 'Historical Recipient', false)
+on conflict (id) do nothing;
+
+-- 305 broadcast users with emails (300 for batch A, 5 for batch B offset 300)
+-- This preserves the original batch boundaries: limit 300, offset 0 for batch A;
+-- limit 300, offset 300 for batch B → exactly 5 quota_deferred recipients.
 insert into auth.users (id, email, email_confirmed_at, raw_user_meta_data)
 select ('10000000-0000-4000-8000-' || lpad(to_hex(n), 12, '0'))::uuid,
   'broadcast-user-' || lpad(n::text, 3, '0') || '@example.test',
   now(),
   jsonb_build_object('full_name', 'User ' || n)
-from generate_series(1, 300) n
+from generate_series(1, 305) n
 on conflict (id) do nothing;
 
--- Profiles for the 300 users
+-- Profiles for the 305 broadcast users
 insert into public.profiles (id, full_name, is_admin)
 select id, 'User ' || substring(email from 'user-([0-9]+)'), false
 from auth.users where email like 'broadcast-user-%@example.test'
 on conflict (id) do nothing;
 
--- Admin profiles
+-- Admin profiles (emails null to exclude from broadcast email audience)
 insert into auth.users (id, email, email_confirmed_at, raw_user_meta_data) values
-  ('a0000000-0000-4000-8000-000000000001', 'admin-one@example.test', now(), jsonb_build_object('full_name', 'Admin One')),
-  ('a0000000-0000-4000-8000-000000000002', 'admin-two@example.test', now(), jsonb_build_object('full_name', 'Admin Two'))
+  ('a0000000-0000-4000-8000-000000000001', null, now(), jsonb_build_object('full_name', 'Admin One')),
+  ('a0000000-0000-4000-8000-000000000002', null, now(), jsonb_build_object('full_name', 'Admin Two'))
 on conflict (id) do nothing;
 insert into public.profiles (id, full_name, is_admin) values
   ('a0000000-0000-4000-8000-000000000001', 'Admin One', true),
   ('a0000000-0000-4000-8000-000000000002', 'Admin Two', true)
 on conflict (id) do update set is_admin = true;
 
--- Push tokens for 40 profiles (expo transport)
+-- Push tokens for 39 profiles (expo transport) — matches original fixture count
 insert into public.push_tokens (id, profile_id, expo_push_token, platform, enabled)
 select ('40000000-0000-4000-8000-' || lpad(to_hex(n), 12, '0'))::uuid,
   ('10000000-0000-4000-8000-' || lpad(to_hex(n), 12, '0'))::uuid,
   'ExpoPushToken[BroadcastTest' || lpad(n::text, 3, '0') || ']',
   'android',
   true
-from generate_series(1, 40) n
+from generate_series(1, 39) n
 on conflict (id) do nothing;
 
--- Web push subscriptions for 51 profiles (web transport) - profile 1 gets 51 (original test)
+-- Web push subscriptions for 39 profiles (web transport, profiles 40-78)
 insert into public.web_push_subscriptions (id, profile_id, endpoint, p256dh, auth)
 select ('50000000-0000-4000-8000-' || lpad(to_hex(n), 12, '0'))::uuid,
-  '10000000-0000-4000-8000-000000000001',
+  ('10000000-0000-4000-8000-' || lpad(to_hex(n+39), 12, '0'))::uuid,
   'https://fcm.googleapis.com:443/send/synthetic' || n,
+  'synthetic',
+  'synthetic'
+from generate_series(1, 39) n
+on conflict (id) do nothing;
+
+-- Additional web push subscriptions for profile 1 (51 more devices)
+-- Original test: profile 1 has more Web Push devices than an invocation can send
+insert into public.web_push_subscriptions (id, profile_id, endpoint, p256dh, auth)
+select ('51000000-0000-4000-8000-' || lpad(to_hex(n), 12, '0'))::uuid,
+  '10000000-0000-4000-8000-000000000001',
+  'https://fcm.googleapis.com:443/send/synthetic-extra-' || n,
   'synthetic',
   'synthetic'
 from generate_series(1, 51) n
 on conflict (id) do nothing;
 
--- Additional web push subscriptions for 38 more profiles (to reach 78 push profiles, 129 devices)
--- 40 expo + 51 web (profile 1) + 38 web = 129 devices
-insert into public.web_push_subscriptions (id, profile_id, endpoint, p256dh, auth)
-select ('51000000-0000-4000-8000-' || lpad(to_hex(n), 12, '0'))::uuid,
-  ('10000000-0000-4000-8000-' || lpad(to_hex(n+40), 12, '0'))::uuid,
-  'https://fcm.googleapis.com:443/send/synthetic-extra-' || n,
-  'synthetic',
-  'synthetic'
-from generate_series(1, 38) n
-on conflict (id) do nothing;
-
 -- Historical broadcast delivery log entries (must remain untouched)
--- Ensure auth user exists for historical profile first (FK ordering)
-insert into auth.users (id, email, email_confirmed_at, raw_user_meta_data)
-values ('00000000-0000-4000-8000-000000000001', 'historical-user@example.test', now(), '{}'::jsonb)
-on conflict (id) do nothing;
-insert into public.profiles (id, full_name, is_admin)
-values ('00000000-0000-4000-8000-000000000001', 'Historical User', false)
-on conflict (id) do nothing;
 insert into public.broadcast_delivery_log (broadcast_id, recipient_email, status)
 values ('f3b105fa-8ad2-4e1f-a752-d444ed98c11b', 'historical@example.invalid', 'sent');
 insert into public.notification_deliveries (profile_id, campaign_key, channel, schedule_bucket, dedupe_key, template_version, status)
@@ -115,7 +131,6 @@ declare
   v_target bigint;
   v_id uuid;
   v_start timestamptz := statement_timestamp() - interval '1 hour';
-  i integer;
 begin
   -- Create listings and opportunities for campaign content
   insert into public.scholarships (id, title, provider_name, slug, verified, deadline, level)
@@ -159,7 +174,7 @@ begin
   exception when sqlstate 'P0409' then null;
   end;
 
-  -- Competing campaign B
+  -- Competing campaign B (batch B → offset 300 → exactly 5 recipients)
   perform public.broadcast_enqueue(second_admin, competing, array[other_listing], '{}', 'B', 'https://example.invalid');
   select id into email_job from public.workflow_jobs where kind = 'broadcast_email' and correlation_id = campaign;
   select id into push_job from public.workflow_jobs where kind = 'broadcast_push' and correlation_id = campaign;
@@ -187,14 +202,14 @@ begin
   perform public.broadcast_finalize(v_target,(v_intent ->> 'attempt')::uuid,'accepted','synthetic-1',null,null);
   perform public.broadcast_release(email_job,(v_claim ->> 'token')::uuid);
 
-  -- Competing campaign shares exhausted quota
+  -- Competing campaign shares exhausted quota: exactly 5 quota_deferred
   update public.broadcast_provider_state set next_at = v_start where provider_key = 'brevo';
   v_claim := public.broadcast_claim(competing_job, 'email');
   perform pg_temp.check_result(public.broadcast_begin(competing_job,(v_claim ->> 'token')::uuid,
     (v_claim #>> '{target,id}')::bigint,'brevo',null) is null, 'second campaign shares exhausted quota');
   perform public.broadcast_release(competing_job,(v_claim ->> 'token')::uuid);
   v_status := public.broadcast_status(admin, competing);
-  perform pg_temp.check_result((v_status #>> '{email,quota_deferred}')::int > 0
+  perform pg_temp.check_result((v_status #>> '{email,quota_deferred}')::int = 5
     and (v_status #>> '{email,failed}')::int = 0
     and v_status ->> 'completed_at' is null, 'quota deferrals stay open and visible');
 
@@ -248,7 +263,7 @@ begin
   end loop;
   perform pg_temp.check_result((select count(*) from public.broadcast_targets
     where campaign_id = campaign and channel = 'email' and status = 'accepted' and attempts = 1) = 300, 'completed once per email target');
-  perform pg_temp.check_result((select count(*) from public.announcement_log) > 0, 'accepted listings recorded for existing profiles');
+  perform pg_temp.check_result((select count(*) from public.announcement_log) = 601, 'accepted listings recorded for existing profiles');
   perform pg_temp.check_result((public.broadcast_status(admin,campaign) ->> 'completed_at') is null, 'email completion does not finish push');
 
   -- Complete all push targets (129 accepted across 78 profiles)
