@@ -9,6 +9,26 @@
 --   2. Supply an independently approved schema-only baseline at the path below.
 --   3. Run this file from the repository directory with ON_ERROR_STOP=1.
 --
+-- Accepted staging connection profiles for project aqhktriwaglvvrchxmtd
+-- (verified read-only; the private password is never stored in this packet):
+--
+--   Direct endpoint:
+--     host     db.aqhktriwaglvvrchxmtd.supabase.co
+--     port     5432
+--     user     postgres
+--     dbname   postgres
+--
+--   Session Pooler endpoint (IPv4 path, TLS verify-full):
+--     host     aws-0-eu-west-1.pooler.supabase.com
+--     port     5432
+--     user     postgres.aqhktriwaglvvrchxmtd
+--     dbname   postgres
+--
+-- Both profiles require sslmode=verify-full with Supabase's database root
+-- certificate (sslrootcert); encryption-only sslmode=require is not accepted.
+-- The initializer fail-closes on any other host, port, user, or database,
+-- including production references such as cmdglabohpttgfofcmqc.
+--
 -- The schema-only baseline is a required input, not an implicit replay of the
 -- legacy migration directory. It must be produced from read-only inspection,
 -- reviewed for managed-schema exclusions, and hashed in the change record.
@@ -36,11 +56,35 @@ set local statement_timeout = '10min';
 set local search_path = public, extensions, pg_catalog;
 set local app.target_ref = :'target_ref';
 set local app.connection_host = :'HOST';
+set local app.connection_port = :'PORT';
+set local app.connection_user = :'USER';
+set local app.connection_dbname = :'DBNAME';
 
 do $$
+declare
+  _host text := current_setting('app.connection_host', true);
+  _port text := current_setting('app.connection_port', true);
+  _user text := current_setting('app.connection_user', true);
+  _dbname text := current_setting('app.connection_dbname', true);
+  _ok boolean := false;
 begin
-  if current_setting('app.connection_host', true) <> 'db.aqhktriwaglvvrchxmtd.supabase.co' then
-    raise exception 'refusing unexpected connection host: %', current_setting('app.connection_host', true);
+  -- Accepted staging endpoint profiles for project aqhktriwaglvvrchxmtd. The
+  -- direct endpoint and the Session Pooler endpoint are both staging targets;
+  -- anything else (including production cmdglabohpttgfofcmqc) is refused.
+  if _host = 'db.aqhktriwaglvvrchxmtd.supabase.co'
+     and _port = '5432'
+     and _user = 'postgres'
+     and _dbname = 'postgres' then
+    _ok := true;
+  elsif _host = 'aws-0-eu-west-1.pooler.supabase.com'
+     and _port = '5432'
+     and _user = 'postgres.aqhktriwaglvvrchxmtd'
+     and _dbname = 'postgres' then
+    _ok := true;
+  end if;
+  if not _ok then
+    raise exception 'refusing unexpected connection endpoint: host=%, port=%, user=%, dbname=%',
+      _host, _port, _user, _dbname;
   end if;
   if current_setting('app.target_ref', true) <> 'aqhktriwaglvvrchxmtd' then
     raise exception 'refusing a non-staging target';

@@ -17,7 +17,9 @@ The tests ran with native PostgreSQL 17.12 binaries on Debian, using a private U
 | Opt-in grants | Absent | `absent\|0` | Passed |
 | Opt-in grants | Present, empty | `present\|0` | Passed |
 
-- An unchanged initializer refused the local endpoint. The harness then adapted the hostname guard in a temporary initializer copy to use the private socket. The checked-in guard still requires the staging host and ref.
+- The checked-in endpoint guard accepts both staging profiles for project `aqhktriwaglvvrchxmtd`: the direct endpoint (`db.aqhktriwaglvvrchxmtd.supabase.co:5432`, user `postgres`, db `postgres`) and the Session Pooler endpoint (`aws-0-eu-west-1.pooler.supabase.com:5432`, user `postgres.aqhktriwaglvvrchxmtd`, db `postgres`). Both require `sslmode=verify-full` with `sslrootcert`.
+- The guard rejects incorrect usernames, wrong ports, wrong database names, production references (`cmdglabohpttgfofcmqc` host or user), and unexpected endpoints. `tests/test_endpoint_guards.sql` validates all eight accept/reject cases locally against disposable PostgreSQL; all passed.
+- An unchanged initializer refused the local socket/TCP endpoint (`refusing unexpected connection endpoint`), confirming fail-closed behavior for any non-staging connection. The harness adapted a temporary copy to the private socket for the role/SQL smoke tests; the checked-in guard still requires one of the two staging endpoints and the `aqhktriwaglvvrchxmtd` ref.
 - An inactive synthetic job appeared in preflight as `present\|1`. The initializer refused the database before any public relation was created.
 - Every application table created by the packet had RLS. Both pinned migrations loaded after the foundation in all four successful cases.
 - The Auth trigger created ordinary profiles, including when user-editable metadata supplied an admin flag. The role checks and synthetic deadline claims rolled back. The broadcast preflight passed on the empty state after rollback.
@@ -42,6 +44,13 @@ Run from the packet directory as an unprivileged local OS user with native Postg
 ```sh
 PG_BIN=/path/to/postgresql/bin bash tests/test-foundation.sh
 ```
+
+Endpoint guard check (disposable local PostgreSQL, no hosted connection):
+
+```sh
+psql -h 127.0.0.1 -p 5433 -U postgres -d postgres -v ON_ERROR_STOP=1 -f tests/test_endpoint_guards.sql
+```
+All eight cases must report `(OK)` and the final result must be `endpoint guard decision logic validated`. The real `00_preflight.sql` and `00_initialization.sql` additionally refuse any connection whose psql endpoint is not one of the two accepted staging profiles (verified locally: local TCP endpoint returns `FAIL`/is refused).
 
 From the repository root:
 

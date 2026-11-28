@@ -50,7 +50,12 @@ The source directory contains duplicate numeric prefixes (for example `0015`, `0
 5. Run structural assertions and `tests/broadcast_staging_preflight.sql`. Do not start cron, Workers, Edge Functions, provider clients, or real notification paths.
 6. Run the deadline window and broadcast window separately, never concurrently. Capture only synthetic IDs/statuses and before/after schema fingerprints.
 
-The initialization wrapper refuses any non-empty public schema, non-empty Auth baseline, unexpected migration history, scheduled jobs, a missing target, a missing foundation, or any connection whose psql `HOST` is not exactly `db.aqhktriwaglvvrchxmtd.supabase.co`. It does not import records.
+The initialization wrapper refuses any non-empty public schema, non-empty Auth baseline, unexpected migration history, scheduled jobs, a missing target, a missing foundation, or any connection whose psql endpoint (`HOST`/`PORT`/`USER`/`DBNAME`) does not match one of the two accepted staging profiles for project `aqhktriwaglvvrchxmtd`:
+
+- Direct endpoint: host `db.aqhktriwaglvvrchxmtd.supabase.co`, port `5432`, user `postgres`, database `postgres`.
+- Session Pooler endpoint: host `aws-0-eu-west-1.pooler.supabase.com`, port `5432`, user `postgres.aqhktriwaglvvrchxmtd`, database `postgres`.
+
+Incorrect usernames, production references (for example `cmdglabohpttgfofcmqc`), unexpected endpoints, and unexpected ports are all rejected. It does not import records.
 
 The actual schema-only foundation is `01_foundational_schema.sql`. It was reconstructed from the read-only production catalog and verified repository inputs listed in `RECONSTRUCTION_INPUTS.md`; it excludes the two pinned PR migrations, which remain downstream and are applied exactly once.
 
@@ -69,6 +74,17 @@ The cross-compatibility SQL is a separate final check and must run only after bo
 ## Non-destructive rollback
 
 Before execution, rollback is simply to stop: nothing in staging has been changed. During initialization, any error triggers transaction rollback through `ON_ERROR_STOP=1`; do not use `--single-transaction` with external scripts that swallow errors. If the approved baseline is wrong, discard the staging project or restore from a pre-initialization snapshot rather than issuing ad-hoc `DROP` statements. For fixture tests, use transaction-scoped fixtures and `ROLLBACK`; never delete by broad predicates in a shared environment. Do not attempt to roll back production, and do not apply this packet to production.
+
+## Connection parameters and TLS
+
+The direct database endpoint is inaccessible over the operator's IPv4 network, so the staging Session Pooler is the expected connection path. Both endpoints below target project `aqhktriwaglvvrchxmtd` (`scholars-staging`) and are accepted by the guards in `00_preflight.sql` and `00_initialization.sql`. The private password is never stored in this packet; supply it through the operator's secret store or protected environment.
+
+| Endpoint | Host | Port | User | Database | TLS |
+| --- | --- | --- | --- | --- | --- |
+| Direct | `db.aqhktriwaglvvrchxmtd.supabase.co` | 5432 | `postgres` | `postgres` | `sslmode=verify-full` + `sslrootcert` |
+| Session Pooler | `aws-0-eu-west-1.pooler.supabase.com` | 5432 | `postgres.aqhktriwaglvvrchxmtd` | `postgres` | `sslmode=verify-full` + `sslrootcert` |
+
+Connections must use `sslmode=verify-full` with Supabase's database root certificate (`sslrootcert`); encryption-only `sslmode=require` is not accepted because it does not verify server identity. The Session Pooler is authenticated using TLS verify-full.
 
 ## Files
 

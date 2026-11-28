@@ -8,10 +8,42 @@
   \echo 'ERROR: psql did not expose HOST; refusing preflight without endpoint evidence'
   \quit 3
 \endif
+\if :{?PORT}
+\else
+  \echo 'ERROR: psql did not expose PORT; refusing preflight without endpoint evidence'
+  \quit 3
+\endif
+\if :{?USER}
+\else
+  \echo 'ERROR: psql did not expose USER; refusing preflight without endpoint evidence'
+  \quit 3
+\endif
+\if :{?DBNAME}
+\else
+  \echo 'ERROR: psql did not expose DBNAME; refusing preflight without endpoint evidence'
+  \quit 3
+\endif
 
+-- Accepted staging endpoint profiles for project aqhktriwaglvvrchxmtd. The
+-- direct endpoint and the Session Pooler endpoint are both staging targets;
+-- anything else (including production cmdglabohpttgfofcmqc) is refused.
 select :'HOST' as connection_host,
-       case when :'HOST' = 'db.aqhktriwaglvvrchxmtd.supabase.co'
-            then 'PASS' else 'FAIL' end as expected_staging_host;
+       :'PORT' as connection_port,
+       :'USER' as connection_user,
+       :'DBNAME' as connection_dbname,
+       case
+         when :'HOST' = 'db.aqhktriwaglvvrchxmtd.supabase.co'
+              and :'PORT' = '5432'
+              and :'USER' = 'postgres'
+              and :'DBNAME' = 'postgres'
+              then 'PASS'
+         when :'HOST' = 'aws-0-eu-west-1.pooler.supabase.com'
+              and :'PORT' = '5432'
+              and :'USER' = 'postgres.aqhktriwaglvvrchxmtd'
+              and :'DBNAME' = 'postgres'
+              then 'PASS'
+         else 'FAIL'
+       end as expected_staging_endpoint;
 
 select current_database() as database_name, current_user as login_role,
        current_setting('server_version') as server_version;
