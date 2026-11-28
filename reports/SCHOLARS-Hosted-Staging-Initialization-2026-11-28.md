@@ -22,3 +22,11 @@ Native `psql` was available. The execution environment had no private staging Po
 The staging operator needs to provide the passfile and CA privately. With those in place, use a fresh client process with inherited PostgreSQL connection overrides cleared and with the exact endpoint, database, role and TLS verification explicitly set. Preserve the approved packet and treat any unexpected endpoint, object, Auth record, migration history entry or scheduled job as a stop condition. Expected migration history before initialization contains only `20261125152047 create_better_auth_private_schema`.
 
 Hosted initialization, catalog and ACL checks, rollback-only role and compatibility tests, zero-residue counts, and the applied-version record are pending. The hashes above are artifact evidence. This run made no connection, applied no schema version and did not start a deployment.
+
+## Resume attempt
+
+The supplied paths resolved under `/home/agent/.scholars-staging` in the selected Codex Cloud Linux executor. Both files and their parent directory were absent. The executor had no mounted Windows or WSL home and no configured secret binding. Only file metadata was checked.
+
+All 15 manifest entries and the separately approved foundation hash verified again against `df6df479a715a0a801b965d5f8ad608e6b147ca7`. The hosted run remained blocked at credential discovery. TLS, preflight, initialization and rollback-only verification are pending. No PostgreSQL connection was opened and no schema or migration history changed.
+
+Resume from an executor with the staging-only passfile and CA available privately. The passfile must have no group or other permission bits so libpq accepts it. The direct staging endpoint and `verify-full` requirement still apply.
