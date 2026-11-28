@@ -52,6 +52,10 @@ psql -h 127.0.0.1 -p 5433 -U postgres -d postgres -v ON_ERROR_STOP=1 -f tests/te
 ```
 All eight cases must report `(OK)` and the final result must be `endpoint guard decision logic validated`. The real `00_preflight.sql` and `00_initialization.sql` additionally refuse any connection whose psql endpoint is not one of the two accepted staging profiles (verified locally: local TCP endpoint returns `FAIL`/is refused).
 
+Hosted rehearsal results (live Session Pooler, TLS verify-full, no schema changes committed):
+
+See `REHEARSAL_RESULTS.md`. Summary: the read-only preflight returned `PASS` for the endpoint (`aws-0-eu-west-1.pooler.supabase.com:5432`, user `postgres.aqhktriwaglvvrchxmtd`, db `postgres`) and every baseline condition; the managed migration history contains exactly `20261125152047 create_better_auth_private_schema`; a rollback-only rehearsal of `00_initialization.sql` executed all foundation + pinned migration DDL and structural assertions under `ON_ERROR_STOP=1` and terminated with `ROLLBACK`; the database remained empty afterward (0 public objects, 0 Auth users/identities, migration history intact, no cron table).
+
 From the repository root:
 
 ```sh

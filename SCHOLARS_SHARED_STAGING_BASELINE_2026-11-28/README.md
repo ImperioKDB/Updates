@@ -93,6 +93,8 @@ Connections must use `sslmode=verify-full` with Supabase's database root certifi
 - `01_foundational_schema.sql` — executable schema-only shared foundation; locally validated, not hosted-executed.
 - `pinned-pr-sql/` — exact SQL from the two verified commits.
 - `VALIDATION.md` — native PostgreSQL test matrix, role behavior, endpoint guard, and rollback evidence.
+- `REHEARSAL_RESULTS.md` — hosted Session Pooler rehearsal results (preflight PASS, rollback-only initializer rehearsal, post-rollback empty state).
+- `00_migration_ledger_procedure.md` — atomic migration-ledger recording procedure for the eventual committed initialization.
 - `RECONSTRUCTION_INPUTS.md` — verified source DDL inventory and source hashes.
 - `tests/` — compatibility and fixture SQL plus `test-foundation.sh` for disposable local testing.
 - `SHA256SUMS` — integrity record for the packet SQL.
