@@ -215,18 +215,16 @@ declare
 begin
   insert into public.scholarships (id, title, provider_name, slug, verified, deadline, level) values
     (listing, 'Urgent cap test', 'Synthetic', 'urgent-cap-test', true, today, 'both');
-  with new_users as (
-    insert into auth.users (id, email, email_confirmed_at, raw_user_meta_data)
-    select gen_random_uuid(), 'student-' || n || '@example.test', now(), '{}'::jsonb
-    from generate_series(1, 501) as t(n)
-    returning id
-  ),
-  profiles as (
-    insert into public.profiles (id, full_name, deadline_in_app_enabled)
-    select id, 'Student', true from new_users
-    returning id
-  )
-  insert into public.saved_scholarships (profile_id, scholarship_id) select id, listing from profiles;
+  -- Insert Auth users first; the Auth trigger auto-creates their profiles.
+  -- Configure notification preferences explicitly on those profiles.
+  insert into auth.users (id, email, email_confirmed_at, raw_user_meta_data)
+  select gen_random_uuid(), 'student-' || n || '@example.test', now(), '{}'::jsonb
+  from generate_series(1, 501) as t(n)
+  on conflict (id) do nothing;
+  insert into public.saved_scholarships (profile_id, scholarship_id)
+  select id, listing from auth.users where email like 'student-%@example.test';
+  update public.profiles set deadline_in_app_enabled = true
+  where id in (select id from auth.users where email like 'student-%@example.test');
   insert into public.web_push_subscriptions (id, profile_id, endpoint, p256dh, auth)
     select gen_random_uuid(), profile_id, 'https://example.invalid/push-cap', 'p256dh', 'auth'
     from public.saved_scholarships where scholarship_id = listing;
